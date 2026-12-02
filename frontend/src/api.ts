@@ -110,21 +110,143 @@ export interface ModelReport {
   feature_importance: Record<string, number>
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  })
-  if (!res.ok) {
-    let detail = res.statusText
-    try {
-      const body = await res.json()
-      detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
-    } catch {
-      /* giữ statusText */
-    }
-    throw new Error(`${res.status}: ${detail}`)
+/** Tên hiển thị của các trường request/query, dùng trong thông báo lỗi */
+export const FIELD_LABELS: Record<string, string> = {
+  cc_num: 'Số thẻ',
+  trans_time: 'Thời điểm',
+  amt: 'Số tiền',
+  category: 'Loại dịch vụ',
+  merch_lat: 'Vĩ độ merchant',
+  merch_long: 'Kinh độ merchant',
+  merchant: 'Merchant',
+  trans_num: 'Mã giao dịch',
+  save: 'Lưu vào lịch sử',
+  limit: 'Số dòng',
+  offset: 'Vị trí bắt đầu',
+  level: 'Mức rủi ro',
+  kind: 'Loại mẫu',
+  n: 'Số mẫu',
+}
+
+/** Giải thích thêm khi giá trị nằm ngoài khoảng cho phép */
+export const FIELD_HINTS: Record<string, string> = {
+  merch_lat: 'Vĩ độ hợp lệ nằm trong khoảng -90 đến 90.',
+  merch_long: 'Kinh độ hợp lệ nằm trong khoảng -180 đến 180.',
+}
+
+/** Lỗi từ API; `fields` gom thông báo theo tên trường (khi backend trả lỗi kiểm tra dữ liệu 422) */
+export class ApiError extends Error {
+  status: number
+  fields: Record<string, string>
+
+  constructor(message: string, status: number, fields: Record<string, string> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.fields = fields
   }
+}
+
+interface ValidationIssue {
+  type: string
+  loc: (string | number)[]
+  msg: string
+  input?: unknown
+  ctx?: Record<string, unknown>
+}
+
+/** Chuyển một lỗi kiểm tra dữ liệu của FastAPI/Pydantic thành [tên trường, câu tiếng Việt] */
+function describeIssue(e: ValidationIssue): [string, string] {
+  const key = String([...e.loc].reverse().find((p) => typeof p === 'string' && !['body', 'query', 'path'].includes(p)) ?? '')
+  const label = FIELD_LABELS[key] ?? (key || 'Dữ liệu gửi lên')
+  const ctx = e.ctx ?? {}
+  const raw = e.input == null || typeof e.input === 'object' ? '' : String(e.input)
+  const got = raw ? ` (giá trị đã nhập: ${raw.length > 40 ? `${raw.slice(0, 40)}…` : raw})` : ''
+
+  let text: string
+  switch (e.type) {
+    case 'missing':
+      text = `${label} là bắt buộc, vui lòng nhập.`
+      break
+    case 'less_than_equal':
+      text = `${label} phải nhỏ hơn hoặc bằng ${ctx.le}${got}.`
+      break
+    case 'less_than':
+      text = `${label} phải nhỏ hơn ${ctx.lt}${got}.`
+      break
+    case 'greater_than_equal':
+      text = `${label} phải lớn hơn hoặc bằng ${ctx.ge}${got}.`
+      break
+    case 'greater_than':
+      text = `${label} phải lớn hơn ${ctx.gt}${got}.`
+      break
+    case 'float_parsing':
+    case 'float_type':
+    case 'finite_number':
+      text = `${label} phải là một số${got}.`
+      break
+    case 'int_parsing':
+    case 'int_type':
+    case 'int_from_float':
+      text = `${label} phải là số nguyên${got}.`
+      break
+    case 'datetime_parsing':
+    case 'datetime_from_date_parsing':
+    case 'datetime_type':
+      text = `${label} không đúng định dạng ngày giờ${got}.`
+      break
+    case 'bool_parsing':
+    case 'bool_type':
+      text = `${label} chỉ nhận giá trị đúng/sai.`
+      break
+    case 'string_type':
+      text = `${label} phải là chuỗi ký tự.`
+      break
+    case 'json_invalid':
+      text = 'Dữ liệu gửi lên không phải JSON hợp lệ.'
+      break
+    default:
+      text = `${label}: ${e.msg}${got}.`
+  }
+  const hint = FIELD_HINTS[key]
+  return [key, hint && e.type.includes('than') ? `${text} ${hint}` : text]
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  let detail: unknown
+  try {
+    detail = (await res.json()).detail
+  } catch {
+    /* body không phải JSON (vd. 500 Internal Server Error) */
+  }
+  if (Array.isArray(detail)) {
+    const fields: Record<string, string> = {}
+    const lines = (detail as ValidationIssue[]).map((issue) => {
+      const [key, text] = describeIssue(issue)
+      if (key && !fields[key]) fields[key] = text
+      return text
+    })
+    return new ApiError(lines.join('\n'), res.status, fields)
+  }
+  if (typeof detail === 'string' && detail) return new ApiError(detail, res.status)
+  if (res.status >= 500) {
+    return new ApiError(`Máy chủ gặp lỗi khi xử lý yêu cầu (mã ${res.status}). Vui lòng thử lại hoặc xem log của backend.`, res.status)
+  }
+  if (res.status === 404) return new ApiError('Không tìm thấy dữ liệu được yêu cầu.', res.status)
+  return new ApiError(`Yêu cầu không thành công (mã ${res.status}${res.statusText ? ` ${res.statusText}` : ''}).`, res.status)
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      headers: { 'Content-Type': 'application/json' },
+      ...init,
+    })
+  } catch {
+    throw new ApiError(`Không kết nối được tới máy chủ API (${API_URL}). Hãy kiểm tra backend đã được khởi động chưa.`, 0)
+  }
+  if (!res.ok) throw await toApiError(res)
   return res.json() as Promise<T>
 }
 

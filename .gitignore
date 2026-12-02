@@ -1,12 +1,15 @@
 # Dữ liệu và artifact (quá lớn, sinh lại bằng script)
 data/*
 !data/.gitkeep
+!data/README.md
+# Tệp tạm của Word khi đang mở báo cáo
+~$*
 artifacts/*
 !artifacts/.gitkeep
 *.sqlite
 *.parquet
 *.joblib
-
+report/
 # Python
 __pycache__/
 *.pyc

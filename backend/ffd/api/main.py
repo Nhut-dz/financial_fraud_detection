@@ -107,7 +107,7 @@ def score(req: TransactionRequest):
     store: HistoryStore = STATE["store"]
     scorer: Scorer = STATE["scorer"]
     if req.category not in scorer.categories:
-        raise HTTPException(422, f"category không hợp lệ. Chọn một trong: {', '.join(scorer.categories)}")
+        raise HTTPException(422, f"Loại dịch vụ (category) '{req.category}' không hợp lệ. Chọn một trong:{', '.join(scorer.categories)}")
     t = pd.Timestamp(req.trans_time) if req.trans_time else None
     if t is None:
         recent = store.recent_transactions(req.cc_num, limit=1)

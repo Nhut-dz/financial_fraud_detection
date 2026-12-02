@@ -34,11 +34,13 @@ Ngân sách được chọn trên validation: ngân sách nhỏ nhất đạt Re
 
 | Chỉ số | Giá trị |
 |---|---|
-| PR-AUC | 0,960 |
-| ROC-AUC | 0,9993 |
-| Recall mức High | 82,9% |
-| Precision mức High | 97,0% |
-| F1 mức High | 0,894 |
+| PR-AUC | 0,957 |
+| ROC-AUC | 0,9991 |
+| Recall mức High | 82,3% (1.765 / 2.145) |
+| Precision mức High | 97,0% (1.765 / 1.820) |
+| F1 mức High | 0,890 |
+
+Số liệu lấy từ `artifacts/report.json` (sinh bởi `python -m ffd.train`).
 
 Kết luận trung thực: đặc trưng địa lý không có giá trị trên Sparkov (merchant nằm trong ±1° quanh nhà); kết hợp Isolation Forest không tăng số gian lận bắt được ở cùng số cảnh báo, nên Medium chỉ là lớp "cần xem xét".
 
@@ -102,6 +104,19 @@ cd backend && pytest
 
 Test kiểm tra: điểm online khớp offline, metadata mô hình, lý do cảnh báo, lỗi 404/422, chấm và lưu giao dịch.
 
+## Thực nghiệm cho báo cáo đồ án (Random Forest vs. XGBoost vs. Autoencoder)
+
+Gói `backend/experiments` chạy toàn bộ thực nghiệm của báo cáo: EDA, xử lý mất cân bằng (class weights, SMOTE-NC chỉ
+trên tập huấn luyện), huấn luyện và tối ưu 3 mô hình, đánh giá trên cùng tập kiểm thử, xuất hình/bảng và dựng báo cáo
+Word. Báo cáo và kết quả nằm trong `report/` (xem `report/README.md`).
+
+```bash
+pip install -r backend/requirements-experiments.txt
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+cd backend
+python -m experiments.run_all          # ≈ 1 giờ trên CPU 4 luồng
+```
+
 ## Cấu trúc
 
 ```
@@ -117,5 +132,8 @@ backend/ffd/
   init_db.py    nạp dữ liệu vào SQLite
   scoring.py    chấm điểm online
   api/main.py   FastAPI
+backend/experiments/  thực nghiệm báo cáo: EDA, RF / XGBoost / Autoencoder, tối ưu, đánh giá, dựng báo cáo Word
 frontend/src/   React + TypeScript (Chấm điểm, Cảnh báo, Mô hình & đánh giá)
+report/         báo cáo Word/PDF, hình (figures/), bảng kết quả (results/)
+data/README.md  hướng dẫn tải dữ liệu
 ```

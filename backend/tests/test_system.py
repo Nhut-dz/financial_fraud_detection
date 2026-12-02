@@ -45,6 +45,25 @@ def test_online_scoring_matches_offline(client, offline_scores, kind):
         assert online["risk_level"] == offline["risk_level"]
 
 
+def test_first_transaction_of_card_scores_like_offline(client, offline_scores):
+    # Giao dịch đầu tiên của thẻ: lịch sử rỗng không được làm hỏng kiểu dữ liệu (trước đây API trả 500)
+    import sqlite3
+    sql = ("SELECT t.trans_num, t.cc_num, t.trans_time, t.amt, t.category, t.merch_lat, t.merch_long, t.merchant "
+           "FROM transactions t WHERE t.source = 'test' AND t.trans_time = "
+           "(SELECT MIN(trans_time) FROM transactions WHERE cc_num = t.cc_num) LIMIT 5")
+    con = sqlite3.connect(PATHS.db_path)
+    con.row_factory = sqlite3.Row
+    rows = [dict(r) for r in con.execute(sql).fetchall()]
+    con.close()
+    assert rows, "tập kiểm thử phải có thẻ mà giao dịch đầu tiên nằm trong tập kiểm thử"
+    for tx in rows:
+        online = _rescore(client, tx)
+        assert online["history_size"] == 0
+        offline = offline_scores.loc[tx["trans_num"]]
+        assert online["fraud_score"] == pytest.approx(offline["fraud_score"], abs=1e-5)
+        assert online["risk_level"] == offline["risk_level"]
+
+
 def test_health_and_metadata(client):
     assert client.get("/api/health").json() == {"status": "ok"}
     assert len(client.get("/api/categories").json()) == 14

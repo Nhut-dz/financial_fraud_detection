@@ -51,6 +51,9 @@ class Scorer:
                              "amt": tx.amt, "category": tx.category, "merch_lat": tx.merch_lat,
                              "merch_long": tx.merch_long}])
         df = pd.concat([hist, new], ignore_index=True)
+        # Thẻ chưa có lịch sử: bảng đọc từ SQLite rỗng mang kiểu object, ghép xong cột số không còn là kiểu số
+        # (log1p, haversine... sẽ lỗi). Ép kiểu tường minh để mọi trường hợp đều như lúc huấn luyện.
+        df = df.astype({"cc_num": "int64", "amt": "float64", "merch_lat": "float64", "merch_long": "float64"})
         df["lat"], df["long"] = card["lat"], card["long"]
         feats = build_features(df, self.categories)
         return feats.iloc[[-1]].reset_index(drop=True)
